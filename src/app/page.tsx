@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import LogoMark from "@/components/logo-mark";
 import { getRooms } from "@/lib/content";
+import { GUEST_REVIEWS, REVIEWS_URL } from "@/lib/guest-reviews";
 import { getCachedSiteSettings } from "@/lib/site-settings";
 
 export const metadata: Metadata = {
@@ -282,6 +283,37 @@ export default async function Home() {
             </div>
           </div>
         </section>
+
+        {GUEST_REVIEWS.length > 0 || REVIEWS_URL ? (
+          <section className="section-shell mt-12" aria-labelledby="guest-reviews-title">
+            <p className="eyebrow text-[#7a6548]">Guest Words</p>
+            <h2 id="guest-reviews-title" className="font-display mt-3 text-4xl leading-none text-[#1f1812]">
+              What our guests say
+            </h2>
+            {GUEST_REVIEWS.length > 0 ? (
+              <div className="mt-8 grid gap-6 md:grid-cols-3">
+                {GUEST_REVIEWS.map((review) => (
+                  <figure key={`${review.name}-${review.quote.slice(0, 20)}`} className="luxury-card rounded-3xl p-7">
+                    <blockquote className="text-sm leading-7 text-[#5f5245]">&ldquo;{review.quote}&rdquo;</blockquote>
+                    <figcaption className="mt-4 text-xs font-semibold uppercase tracking-[0.1em] text-[#214032]">
+                      {review.name} · {review.source}
+                    </figcaption>
+                  </figure>
+                ))}
+              </div>
+            ) : null}
+            {REVIEWS_URL ? (
+              <a
+                href={REVIEWS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="luxury-btn-secondary mt-8 inline-flex rounded-full px-6 py-3 text-xs font-bold uppercase tracking-[0.12em]"
+              >
+                Read our reviews
+              </a>
+            ) : null}
+          </section>
+        ) : null}
       </main>
     </>
   );

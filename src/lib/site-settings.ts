@@ -9,7 +9,7 @@ const FACEBOOK_URL_KEY = "facebook_url";
 const INSTAGRAM_URL_KEY = "instagram_url";
 const DEFAULT_CONTACT_PHONE = process.env.PHONE_NUMBER || process.env.NEXT_PUBLIC_PHONE_NUMBER || "+1-949-282-8611";
 const DEFAULT_CONTACT_WHATSAPP = "+1-949-282-8611";
-const DEFAULT_CONTACT_EMAIL = "info@thehillsideoasis.com";
+const DEFAULT_CONTACT_EMAIL = "vn28565@gmail.com";
 const DEFAULT_CONTACT_ADDRESS = "Arthanaripalayam, Pollachi, Tamil Nadu 642007";
 const DEFAULT_FACEBOOK_URL = "https://facebook.com/thehillsideoasis";
 const DEFAULT_INSTAGRAM_URL = "https://instagram.com/thehillsideoasis";
@@ -97,6 +97,11 @@ const getCachedSiteSettingsInternal = unstable_cache(readSiteSettings, [SITE_SET
   tags: [SITE_SETTINGS_CACHE_TAG],
   revalidate: 3600,
 });
+
+/** A Google Maps search link for the property's address. */
+export function mapsSearchUrl(address: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`The HillSide Oasis, ${address}`)}`;
+}
 
 export async function getSiteSettings(): Promise<SiteSettings> {
   return readSiteSettings();
