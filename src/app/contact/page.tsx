@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import LogoMark from "@/components/logo-mark";
 import { getSection } from "@/lib/content";
-import { getCachedSiteSettings } from "@/lib/site-settings";
+import { getCachedSiteSettings, mapsSearchUrl } from "@/lib/site-settings";
 
 export const dynamic = "force-dynamic";
 
@@ -95,7 +95,20 @@ export default async function ContactPage() {
               <a href={settings.contactEmailHref} className="rounded-xl border border-[#d2c2ae] bg-[#f9f3e9] px-4 py-3">
                 Email: {settings.contactEmailDisplay}
               </a>
-              <div className="rounded-xl border border-[#d2c2ae] bg-[#f9f3e9] px-4 py-3">{settings.contactAddressDisplay}</div>
+              <a
+                href={mapsSearchUrl(settings.contactAddressDisplay)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-xl border border-[#d2c2ae] bg-[#f9f3e9] px-4 py-3"
+              >
+                {settings.contactAddressDisplay}
+                <span className="mt-1 block text-xs font-semibold uppercase tracking-[0.1em] text-[#214032]">
+                  Open in Google Maps
+                </span>
+              </a>
+              <Link href="/policies" className="rounded-xl border border-[#d2c2ae] bg-[#f9f3e9] px-4 py-3">
+                Check-in times, cancellations and house rules
+              </Link>
             </div>
           </article>
 

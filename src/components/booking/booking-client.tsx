@@ -655,7 +655,12 @@ export default function BookingClient({ rooms, settings }: BookingClientProps) {
           </form>
 
           <p className="mt-4 text-center text-xs text-zinc-600">
-            Need immediate help? Call <strong>{settings.contactPhoneDisplay}</strong>
+            Need immediate help? Call <strong>{settings.contactPhoneDisplay}</strong>. Check-in times and cancellation terms
+            are on our{" "}
+            <a href="/policies" className="font-semibold underline">
+              policies page
+            </a>
+            .
           </p>
         </article>
       </section>

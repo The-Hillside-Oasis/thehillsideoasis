@@ -1,5 +1,6 @@
 import Link from "next/link";
 import LogoMark from "@/components/logo-mark";
+import { mapsSearchUrl } from "@/lib/site-settings";
 
 type SiteFooterProps = {
   contactPhoneDisplay: string;
@@ -25,7 +26,16 @@ export default function SiteFooter({
               <p className="font-display mt-2 text-3xl text-[#f9f2e6] sm:text-4xl">The HillSide Oasis</p>
             </div>
           </div>
-          <p className="mt-3 text-sm text-[#e7ddce]">{contactAddressDisplay}</p>
+          <p className="mt-3 text-sm text-[#e7ddce]">
+            <a
+              href={mapsSearchUrl(contactAddressDisplay)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-white hover:underline"
+            >
+              {contactAddressDisplay}
+            </a>
+          </p>
           <p className="text-sm text-[#e7ddce]">Phone: {contactPhoneDisplay}</p>
           <p className="mt-4 max-w-md text-sm leading-7 text-[#cabda8]">
             Signature hospitality in the foothills of the Western Ghats with curated stays and private experiences.
@@ -76,6 +86,9 @@ export default function SiteFooter({
             </Link>
             <Link href="/booking" className="text-xs uppercase tracking-[0.11em] text-[#d7ccbc] hover:text-white">
               Booking
+            </Link>
+            <Link href="/policies" className="text-xs uppercase tracking-[0.11em] text-[#d7ccbc] hover:text-white">
+              Policies
             </Link>
           </div>
 
