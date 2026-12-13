@@ -15,6 +15,36 @@ export type BookingEmailData = {
   requests?: string;
 };
 
+const HTML_ESCAPES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+/** Escapes text so it shows as typed inside an HTML email. */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => HTML_ESCAPES[char]!);
+}
+
+/** Keeps a subject line on one line. */
+function plainSubject(value: string): string {
+  return value.replace(/[\r\n]+/g, " ").trim();
+}
+
+function escapeVars(vars: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(vars).map(([key, value]) => [key, escapeHtml(value)]));
+}
+
+function logFailures(label: string, results: PromiseSettledResult<unknown>[]) {
+  for (const result of results) {
+    if (result.status === "rejected") {
+      console.error(`[email] ${label} failed`, result.reason);
+    }
+  }
+}
+
 function createTransporter() {
   const host = process.env.SMTP_HOST;
   const port = Number(process.env.SMTP_PORT ?? "587");
@@ -30,6 +60,9 @@ function createTransporter() {
     port,
     secure: port === 465,
     auth: { user, pass },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
   });
 }
 
@@ -100,25 +133,25 @@ function guestEmailHtml(
                     <table width="100%" cellpadding="6" cellspacing="0">
                       <tr>
                         <td style="color:#6b7280;font-size:14px;width:45%;">Reference ID</td>
-                        <td style="color:#111827;font-size:14px;font-weight:600;">${data.traceId.toUpperCase().slice(0, 8)}</td>
+                        <td style="color:#111827;font-size:14px;font-weight:600;">${escapeHtml(data.traceId.toUpperCase().slice(0, 8))}</td>
                       </tr>
                       <tr>
                         <td style="color:#6b7280;font-size:14px;">Room</td>
-                        <td style="color:#111827;font-size:14px;font-weight:600;">${data.roomName}</td>
+                        <td style="color:#111827;font-size:14px;font-weight:600;">${escapeHtml(data.roomName)}</td>
                       </tr>
                       <tr>
                         <td style="color:#6b7280;font-size:14px;">Check-in</td>
-                        <td style="color:#111827;font-size:14px;font-weight:600;">${data.checkin}</td>
+                        <td style="color:#111827;font-size:14px;font-weight:600;">${escapeHtml(data.checkin)}</td>
                       </tr>
                       <tr>
                         <td style="color:#6b7280;font-size:14px;">Check-out</td>
-                        <td style="color:#111827;font-size:14px;font-weight:600;">${data.checkout}</td>
+                        <td style="color:#111827;font-size:14px;font-weight:600;">${escapeHtml(data.checkout)}</td>
                       </tr>
                       <tr>
                         <td style="color:#6b7280;font-size:14px;">Guests</td>
-                        <td style="color:#111827;font-size:14px;font-weight:600;">${data.guests}</td>
+                        <td style="color:#111827;font-size:14px;font-weight:600;">${escapeHtml(data.guests)}</td>
                       </tr>
-                      ${data.requests ? `<tr><td style="color:#6b7280;font-size:14px;">Special Requests</td><td style="color:#111827;font-size:14px;">${data.requests}</td></tr>` : ""}
+                      ${data.requests ? `<tr><td style="color:#6b7280;font-size:14px;">Special Requests</td><td style="color:#111827;font-size:14px;">${escapeHtml(data.requests)}</td></tr>` : ""}
                       <tr>
                         <td colspan="2" style="padding-top:12px;border-top:1px solid #d1d5db;"></td>
                       </tr>
@@ -132,20 +165,20 @@ function guestEmailHtml(
               </table>
 
               <p style="margin:0 0 24px;color:#4b5563;line-height:1.7;font-size:14px;">
-                Our team will reach out to you at <strong>${data.guestEmail}</strong> or <strong>${data.guestPhone}</strong> if we need any further details.
+                Our team will reach out to you at <strong>${escapeHtml(data.guestEmail)}</strong> or <strong>${escapeHtml(data.guestPhone)}</strong> if we need any further details.
               </p>
 
               <!-- CTA -->
               <table cellpadding="0" cellspacing="0" style="margin-bottom:32px;">
                 <tr>
                   <td style="background:#0b6b53;border-radius:8px;padding:12px 24px;">
-                    <a href="${settings.contactPhoneHref}" style="color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">Call us: ${settings.contactPhoneDisplay}</a>
+                    <a href="${escapeHtml(settings.contactPhoneHref)}" style="color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">Call us: ${escapeHtml(settings.contactPhoneDisplay)}</a>
                   </td>
                 </tr>
               </table>
 
               <p style="margin:0;color:#9ca3af;font-size:12px;line-height:1.6;">
-                The HillSide Oasis · ${settings.contactAddressDisplay} · ${settings.contactEmailDisplay}
+                The HillSide Oasis · ${escapeHtml(settings.contactAddressDisplay)} · ${escapeHtml(settings.contactEmailDisplay)}
               </p>
 
             </td>
@@ -164,21 +197,21 @@ function adminNotificationHtml(data: BookingEmailData, headline: string): string
   return `
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="UTF-8" /><title>${headline}</title></head>
+<head><meta charset="UTF-8" /><title>${escapeHtml(headline)}</title></head>
 <body style="font-family:Arial,sans-serif;background:#f4f4f4;padding:24px;">
   <div style="background:#fff;border-radius:8px;padding:24px;max-width:520px;">
-    <h2 style="color:#084c3c;margin:0 0 16px;">${headline}</h2>
+    <h2 style="color:#084c3c;margin:0 0 16px;">${escapeHtml(headline)}</h2>
     <table cellpadding="6" cellspacing="0" width="100%">
-      <tr><td style="color:#666;">Reference</td><td><strong>${data.traceId}</strong></td></tr>
-      <tr><td style="color:#666;">Guest</td><td><strong>${data.guestName}</strong></td></tr>
-      <tr><td style="color:#666;">Email</td><td>${data.guestEmail}</td></tr>
-      <tr><td style="color:#666;">Phone</td><td>${data.guestPhone}</td></tr>
-      <tr><td style="color:#666;">Room</td><td>${data.roomName}</td></tr>
-      <tr><td style="color:#666;">Check-in</td><td>${data.checkin}</td></tr>
-      <tr><td style="color:#666;">Check-out</td><td>${data.checkout}</td></tr>
-      <tr><td style="color:#666;">Guests</td><td>${data.guests}</td></tr>
+      <tr><td style="color:#666;">Reference</td><td><strong>${escapeHtml(data.traceId)}</strong></td></tr>
+      <tr><td style="color:#666;">Guest</td><td><strong>${escapeHtml(data.guestName)}</strong></td></tr>
+      <tr><td style="color:#666;">Email</td><td>${escapeHtml(data.guestEmail)}</td></tr>
+      <tr><td style="color:#666;">Phone</td><td>${escapeHtml(data.guestPhone)}</td></tr>
+      <tr><td style="color:#666;">Room</td><td>${escapeHtml(data.roomName)}</td></tr>
+      <tr><td style="color:#666;">Check-in</td><td>${escapeHtml(data.checkin)}</td></tr>
+      <tr><td style="color:#666;">Check-out</td><td>${escapeHtml(data.checkout)}</td></tr>
+      <tr><td style="color:#666;">Guests</td><td>${escapeHtml(data.guests)}</td></tr>
       <tr><td style="color:#666;">Total</td><td><strong>${formatCurrency(data.totalAmount)}</strong></td></tr>
-      ${data.requests ? `<tr><td style="color:#666;">Requests</td><td>${data.requests}</td></tr>` : ""}
+      ${data.requests ? `<tr><td style="color:#666;">Requests</td><td>${escapeHtml(data.requests)}</td></tr>` : ""}
     </table>
   </div>
 </body>
@@ -197,11 +230,12 @@ export async function sendBookingEmails(data: BookingEmailData): Promise<void> {
   const notifyEmail = process.env.NOTIFY_EMAIL;
   const [settings, templates] = await Promise.all([getSiteSettings(), getEmailTemplates()]);
   const vars = templateVars(data);
+  const htmlVars = escapeVars(vars);
   const template = templates.booking_received;
   const rendered = {
-    subject: renderTemplateString(template.subject, vars),
-    heading: renderTemplateString(template.heading, vars),
-    message: renderTemplateString(template.message, vars),
+    subject: plainSubject(renderTemplateString(template.subject, vars)),
+    heading: renderTemplateString(template.heading, htmlVars),
+    message: renderTemplateString(template.message, htmlVars),
   };
 
   const sends: Promise<unknown>[] = [
@@ -218,13 +252,13 @@ export async function sendBookingEmails(data: BookingEmailData): Promise<void> {
       transporter.sendMail({
         from: `"HillSide Oasis Bookings" <${from}>`,
         to: notifyEmail,
-        subject: `New Booking: ${data.guestName} · ${data.checkin} to ${data.checkout}`,
+        subject: plainSubject(`New Booking: ${data.guestName} · ${data.checkin} to ${data.checkout}`),
         html: adminNotificationHtml(data, "New Booking Request"),
       }),
     );
   }
 
-  await Promise.allSettled(sends);
+  logFailures(`booking ${data.traceId}`, await Promise.allSettled(sends));
 }
 
 /** Sends the guest-facing confirmation/cancellation email when admin changes a booking's status. */
@@ -240,11 +274,12 @@ export async function sendBookingStatusEmail(
   const from = process.env.SMTP_FROM ?? process.env.SMTP_USER ?? "noreply@thehillsideoasis.com";
   const [settings, templates] = await Promise.all([getSiteSettings(), getEmailTemplates()]);
   const vars = templateVars(data);
+  const htmlVars = escapeVars(vars);
   const template = status === "confirmed" ? templates.booking_confirmed : templates.booking_cancelled;
   const rendered = {
-    subject: renderTemplateString(template.subject, vars),
-    heading: renderTemplateString(template.heading, vars),
-    message: renderTemplateString(template.message, vars),
+    subject: plainSubject(renderTemplateString(template.subject, vars)),
+    heading: renderTemplateString(template.heading, htmlVars),
+    message: renderTemplateString(template.message, htmlVars),
   };
 
   await transporter.sendMail({

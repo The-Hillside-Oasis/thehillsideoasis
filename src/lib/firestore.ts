@@ -69,6 +69,7 @@ export const COLLECTIONS = {
   bookings: "bookings",
   counters: "counters",
   loginAttempts: "login_attempts",
+  rateLimits: "rate_limits",
   emailTemplates: "email_templates",
   expenses: "expenses",
   staff: "staff",

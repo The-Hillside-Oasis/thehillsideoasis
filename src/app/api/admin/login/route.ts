@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { createSessionToken, getSessionCookieName, getSessionMaxAge } from "@/lib/admin-auth";
 import { checkRateLimit, clearAttempts, recordFailedAttempt } from "@/lib/rate-limit";
+import { getClientIp, toRateLimitKey } from "@/lib/client-ip";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -12,16 +13,8 @@ const isProduction = process.env.NODE_ENV === "production";
 const DEV_FALLBACK_USERNAME = "admin";
 const DEV_FALLBACK_PASSWORD_HASH = isProduction ? null : bcrypt.hashSync("change-me", 10);
 
-function getClientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) {
-    return forwarded.split(",")[0]!.trim();
-  }
-  return "unknown";
-}
-
 export async function POST(request: Request) {
-  const ip = getClientIp(request);
+  const ip = toRateLimitKey("login", getClientIp(request));
 
   const rateLimit = await checkRateLimit(ip);
   if (!rateLimit.allowed) {
@@ -60,7 +53,7 @@ export async function POST(request: Request) {
   const passwordMatches =
     typeof password === "string" &&
     Boolean(expectedPasswordHash) &&
-    bcrypt.compareSync(password, expectedPasswordHash!);
+    (await bcrypt.compare(password, expectedPasswordHash!));
 
   if (!usernameMatches || !passwordMatches) {
     await recordFailedAttempt(ip);

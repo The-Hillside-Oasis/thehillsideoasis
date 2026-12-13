@@ -1,32 +1,42 @@
 import { sendBookingEmails } from "@/lib/email";
 import { COLLECTIONS, getDb, nextSequenceId } from "@/lib/firestore";
+import {
+  HONEYPOT_FIELD,
+  nightsBetween,
+  parseRoomCapacity,
+  validateBookingInput,
+} from "@/lib/booking-validation";
+import { getClientIp, toRateLimitKey } from "@/lib/client-ip";
+import { consumeRateLimit } from "@/lib/rate-limit";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
 
-type BookingPayload = {
-  checkin: string;
-  checkout: string;
-  roomSlug: string;
-  name: string;
-  email: string;
-  phone: string;
-  guests: number;
-  requests?: string;
+const ACTIVE_STATUSES = ["new", "confirmed", "blocked"];
+
+const BOOKING_RATE_LIMIT = {
+  windowMs: 60 * 60 * 1000,
+  maxAttempts: Number.parseInt(process.env.BOOKING_RATE_LIMIT_PER_HOUR ?? "5", 10) || 5,
 };
 
-const ACTIVE_STATUSES = ["new", "confirmed", "blocked"];
+// Longest the guest waits on email delivery before we answer anyway.
+const EMAIL_TIMEOUT_MS = 10_000;
 
 class BookingConflictError extends Error {}
 class RoomNotFoundError extends Error {}
+class CapacityError extends Error {
+  constructor(readonly capacity: number) {
+    super("capacity");
+  }
+}
 
 export async function POST(request: Request) {
   const traceId = crypto.randomUUID();
 
-  let payload: BookingPayload;
+  let body: unknown;
 
   try {
-    payload = (await request.json()) as BookingPayload;
+    body = await request.json();
   } catch {
     return NextResponse.json(
       { ok: false, traceId, error: "Invalid request body." },
@@ -34,43 +44,38 @@ export async function POST(request: Request) {
     );
   }
 
-  const requiredFields = [
-    payload.checkin,
-    payload.checkout,
-    payload.roomSlug,
-    payload.name,
-    payload.email,
-    payload.phone,
-    payload.guests,
-  ];
-
-  const requiredFieldNames = [
-    "checkin",
-    "checkout",
-    "roomSlug",
-    "name",
-    "email",
-    "phone",
-    "guests",
-  ];
-
-  const missingFields = requiredFields
-    .map((value, idx) =>
-      !value || String(value).trim().length === 0 ? requiredFieldNames[idx] : null,
-    )
-    .filter(Boolean);
-
-  if (missingFields.length > 0) {
+  const honeypot =
+    body && typeof body === "object" ? (body as Record<string, unknown>)[HONEYPOT_FIELD] : undefined;
+  if (typeof honeypot === "string" && honeypot.trim().length > 0) {
     return NextResponse.json(
-      { ok: false, traceId, error: `Missing required booking fields: ${missingFields.join(", ")}` },
+      { ok: false, traceId, error: "Booking could not be submitted." },
       { status: 400 },
     );
   }
 
-  if (payload.checkout <= payload.checkin) {
+  const validation = validateBookingInput(body);
+  if (!validation.ok) {
+    return NextResponse.json({ ok: false, traceId, error: validation.error }, { status: 400 });
+  }
+  const payload = validation.value;
+
+  const rateLimit = await consumeRateLimit(
+    toRateLimitKey("booking", getClientIp(request)),
+    BOOKING_RATE_LIMIT,
+  );
+  if (!rateLimit.allowed) {
     return NextResponse.json(
-      { ok: false, traceId, error: "Check-out date must be after check-in date." },
-      { status: 400 },
+      {
+        ok: false,
+        traceId,
+        error: "Too many booking requests. Please try again later or contact us directly.",
+      },
+      {
+        status: 429,
+        headers: rateLimit.retryAfterSeconds
+          ? { "Retry-After": String(rateLimit.retryAfterSeconds) }
+          : undefined,
+      },
     );
   }
 
@@ -90,14 +95,19 @@ export async function POST(request: Request) {
         throw new RoomNotFoundError();
       }
 
-      const room = roomSnapshot.docs[0]!.data() as { name: string; price_per_night: number };
+      const room = roomSnapshot.docs[0]!.data() as {
+        name: string;
+        price_per_night: number;
+        capacity?: unknown;
+      };
       roomName = room.name;
 
-      const nights = Math.ceil(
-        (new Date(`${payload.checkout}T00:00:00Z`).getTime() -
-          new Date(`${payload.checkin}T00:00:00Z`).getTime()) /
-          86_400_000,
-      );
+      const capacity = parseRoomCapacity(room.capacity);
+      if (capacity !== null && payload.guests > capacity) {
+        throw new CapacityError(capacity);
+      }
+
+      const nights = nightsBetween(payload.checkin, payload.checkout);
       totalAmount = room.price_per_night * nights;
 
       const overlapQuery = db
@@ -128,7 +138,7 @@ export async function POST(request: Request) {
         email: payload.email,
         phone: payload.phone,
         guests: payload.guests,
-        requests: payload.requests ?? "",
+        requests: payload.requests,
         status: "new",
         created_at: createdAt,
       });
@@ -137,6 +147,17 @@ export async function POST(request: Request) {
     if (error instanceof RoomNotFoundError) {
       return NextResponse.json(
         { ok: false, traceId, error: "Selected room could not be found." },
+        { status: 400 },
+      );
+    }
+
+    if (error instanceof CapacityError) {
+      return NextResponse.json(
+        {
+          ok: false,
+          traceId,
+          error: `This room fits up to ${error.capacity} guests.`,
+        },
         { status: 400 },
       );
     }
@@ -158,19 +179,43 @@ export async function POST(request: Request) {
     );
   }
 
-  // Send emails (fire-and-forget; booking is already saved so don't await errors)
-  void sendBookingEmails({
+  // Send the emails before answering. Cloud Run slows a server down once
+  // its response is sent, so mail started after the response can be lost.
+  // The booking is already saved, so a mail failure is logged, not returned.
+  await sendWithTimeout(
+    sendBookingEmails({
+      traceId,
+      guestName: payload.name,
+      guestEmail: payload.email,
+      guestPhone: payload.phone,
+      checkin: payload.checkin,
+      checkout: payload.checkout,
+      roomName,
+      guests: payload.guests,
+      totalAmount,
+      requests: payload.requests || undefined,
+    }),
+    EMAIL_TIMEOUT_MS,
     traceId,
-    guestName: payload.name,
-    guestEmail: payload.email,
-    guestPhone: payload.phone,
-    checkin: payload.checkin,
-    checkout: payload.checkout,
-    roomName,
-    guests: payload.guests,
-    totalAmount,
-    requests: payload.requests,
-  });
+  );
 
   return NextResponse.json({ ok: true, traceId }, { status: 200 });
+}
+
+async function sendWithTimeout(send: Promise<void>, timeoutMs: number, traceId: string) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), timeoutMs);
+  });
+
+  try {
+    const result = await Promise.race([send.then(() => "sent" as const), timeout]);
+    if (result === "timeout") {
+      console.error(`[booking ${traceId}] booking emails still sending after ${timeoutMs}ms`);
+    }
+  } catch (error) {
+    console.error(`[booking ${traceId}] booking emails failed`, error);
+  } finally {
+    clearTimeout(timer);
+  }
 }
