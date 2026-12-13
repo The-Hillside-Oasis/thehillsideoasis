@@ -21,7 +21,7 @@ export default function SiteFooter({
           <div className="flex items-center gap-4">
             <LogoMark className="h-14 w-14 border-[#d8c1a8]/70" imageClassName="drop-shadow-xl" />
             <div>
-              <p className="eyebrow text-[#d2b98d]">Signature Heritage Escape</p>
+              <p className="eyebrow text-[#d2b98d]">Heritage Nature Retreat</p>
               <p className="font-display mt-2 text-3xl text-[#f9f2e6] sm:text-4xl">The HillSide Oasis</p>
             </div>
           </div>
@@ -67,6 +67,9 @@ export default function SiteFooter({
             </Link>
             <Link href="/gallery" className="text-xs uppercase tracking-[0.11em] text-[#d7ccbc] hover:text-white">
               Gallery
+            </Link>
+            <Link href="/journal" className="text-xs uppercase tracking-[0.11em] text-[#d7ccbc] hover:text-white">
+              Journal
             </Link>
             <Link href="/contact" className="text-xs uppercase tracking-[0.11em] text-[#d7ccbc] hover:text-white">
               Contact

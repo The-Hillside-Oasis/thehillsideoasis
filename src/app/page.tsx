@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import LogoMark from "@/components/logo-mark";
+import { getRooms } from "@/lib/content";
 import { getCachedSiteSettings } from "@/lib/site-settings";
 
 export const metadata: Metadata = {
@@ -48,7 +49,7 @@ const features = [
       "A collection of signature rooms and cottages set within green contours, built for silence, comfort, and long-stay ease.",
   },
   {
-    title: "Curated Coorg-like Mood",
+    title: "Curated Hill-Country Mood",
     description:
       "Foggy mornings, forest palettes, and warm hospitality inspired by India\'s timeless hill-retreat traditions.",
   },
@@ -77,6 +78,7 @@ const journey = [
 
 export default async function Home() {
   const settings = await getCachedSiteSettings();
+  const startingPrice = await getStartingPrice();
 
   const resortStructuredData = {
     "@context": "https://schema.org",
@@ -90,6 +92,7 @@ export default async function Home() {
     address: settings.contactAddressDisplay,
     sameAs: [settings.facebookUrl, settings.instagramUrl],
     image: ["https://thehillsideoasis.com/images/DSC_0072-PANO.jpg"],
+    ...(startingPrice ? { priceRange: `From INR ${startingPrice.toLocaleString("en-IN")} per night` } : {}),
   };
 
   const faqStructuredData = {
@@ -137,7 +140,7 @@ export default async function Home() {
             <div className="relative min-h-[33rem] overflow-hidden px-8 py-10 sm:px-12">
               <Image
                 src="/images/DSC_0072-PANO.jpg"
-                alt=""
+                alt="Rocky Western Ghats peaks rising above green farmland near The HillSide Oasis"
                 fill
                 priority
                 fetchPriority="high"
@@ -166,6 +169,12 @@ export default async function Home() {
                 <p className="mt-6 max-w-2xl text-[1.02rem] leading-8 text-[#e6d4bc] sm:text-[1.08rem]">
                   Inspired by the elegance of legacy hill destinations, The HillSide Oasis invites you to experience refined stays, tranquil landscape views, and concierge-led journeys.
                 </p>
+
+                {startingPrice ? (
+                  <p className="mt-4 text-sm font-semibold uppercase tracking-[0.12em] text-[#f4e7d6]">
+                    Rooms from INR {startingPrice.toLocaleString("en-IN")} a night
+                  </p>
+                ) : null}
 
                 <div className="mt-8 flex flex-wrap gap-3">
                   <Link
@@ -256,7 +265,7 @@ export default async function Home() {
               <div className="arched-media relative h-[22rem] border border-[#d3c4b0]">
                 <Image
                   src="/images/12.jpeg"
-                  alt=""
+                  alt="Mist over the hills behind green fields at The HillSide Oasis"
                   fill
                   quality={45}
                   sizes="(min-width: 1024px) 45vw, 100vw"
@@ -276,4 +285,16 @@ export default async function Home() {
       </main>
     </>
   );
+}
+
+/** Lowest nightly rate across active rooms, or null if it can't be read. */
+async function getStartingPrice(): Promise<number | null> {
+  try {
+    const prices = (await getRooms())
+      .map((room) => Number(room.price_per_night))
+      .filter((price) => Number.isFinite(price) && price > 0);
+    return prices.length > 0 ? Math.min(...prices) : null;
+  } catch {
+    return null;
+  }
 }

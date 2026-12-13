@@ -31,7 +31,7 @@ export default function SiteHeader({ contactPhoneHref }: SiteHeaderProps) {
           <LogoMark priority className="h-11 w-11 sm:h-12 sm:w-12" imageClassName="drop-shadow-lg" />
           <div>
             <p className="font-display text-[1.35rem] leading-none text-[#1f1812] sm:text-[1.52rem]">The HillSide Oasis</p>
-            <p className="eyebrow text-[0.58rem] text-[#6c5c4c] sm:text-[0.62rem]">Pollachi . Heritage Retreat</p>
+            <p className="eyebrow text-[0.58rem] text-[#6c5c4c] sm:text-[0.62rem]">Pollachi . Heritage Nature Retreat</p>
           </div>
         </Link>
 

@@ -80,6 +80,13 @@ Firestore credentials are **not** set as environment variables in production —
 
 One more that's easy to miss: if your Firestore database was created with a custom **Database ID** instead of `(default)` — the GCP Console's "Create Database" flow prompts for one and doesn't default to `(default)`, unlike `gcloud firestore databases create` — set `FIRESTORE_DATABASE_ID` to that value. Without it, every Firestore call fails with `NOT_FOUND` even though the project ID and credentials are correct. (This is a real production incident we hit and fixed — see git history around the `FIRESTORE_DATABASE_ID` addition if you want the full story.)
 
+## Abuse protection
+
+- `/api/booking` validates every field on the server (real dates, no past check-in, up to 30 nights, up to 18 months ahead, guests within the room's capacity, email and phone format, length limits).
+- Each client address can send `BOOKING_RATE_LIMIT_PER_HOUR` booking requests an hour (default 5), counted in the `rate_limits` collection. The booking form also carries a hidden field that people never fill in; requests that fill it are refused.
+- Login and booking limits key on the last `X-Forwarded-For` entry, which Cloud Run adds and clients can't forge. If a Google external load balancer sits in front of Cloud Run, set `TRUSTED_PROXY_HOPS=1`.
+- Guest text is HTML-escaped in every booking email, and booking and status emails are sent before the response returns (with a 10 second cap), because Cloud Run throttles CPU once a response is sent. Failures are logged.
+
 ## Data retention
 
 `/api/admin/purge-bookings` (POST) permanently deletes bookings whose checkout date is more than 10 years in the past. It's not on the interactive admin session — it authenticates via a shared secret (`PURGE_API_SECRET`) in the `x-purge-secret` header, so it fails closed (401) if that env var isn't set. Meant to be called by Cloud Scheduler on a monthly cron, not from the admin UI.
@@ -246,7 +253,6 @@ npx firebase deploy --only firestore:rules --project "$PROJECT_ID"
 
 The redesigned visual experience uses open-license media from Pexels (free to use under the Pexels License).
 
-- Hero video (Western Ghats waterfall): https://www.pexels.com/video/athirappilly-water-falls-4488285/
 - Hero and section photos (Western Ghats region):
 - https://www.pexels.com/photo/scenic-view-of-a-mountain-12311221/
 - https://www.pexels.com/photo/scenic-road-through-wayanad-s-lush-tea-estates-34130875/
