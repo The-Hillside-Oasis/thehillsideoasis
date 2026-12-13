@@ -57,8 +57,15 @@ beforeAll(async () => {
   await db.collection(COLLECTIONS.rooms).doc(String(ROOM_ID)).set(ROOM);
 });
 
+async function clearRateLimits() {
+  const db = getDb();
+  const snapshot = await db.collection(COLLECTIONS.rateLimits).get();
+  await Promise.all(snapshot.docs.map((doc) => doc.ref.delete()));
+}
+
 afterEach(async () => {
   await clearTestBookings();
+  await clearRateLimits();
 });
 
 afterAll(async () => {
@@ -154,5 +161,87 @@ describe("POST /api/booking", () => {
       bookingRequest(validPayload({ checkin: "2027-01-12", checkout: "2027-01-14" })),
     );
     expect(adjacent.status).toBe(200);
+  });
+
+  it("rejects a check-in date in the past", async () => {
+    const response = await POST(
+      bookingRequest(validPayload({ checkin: "2020-01-10", checkout: "2020-01-12" })),
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(body.error).toMatch(/past/i);
+  });
+
+  it("rejects dates that are not real calendar dates", async () => {
+    const response = await POST(
+      bookingRequest(validPayload({ checkin: "2027-02-30", checkout: "2027-03-02" })),
+    );
+
+    expect(response.status).toBe(400);
+  });
+
+  it("rejects stays longer than the online limit", async () => {
+    const response = await POST(
+      bookingRequest(validPayload({ checkin: "2027-01-01", checkout: "2027-03-01" })),
+    );
+    const body = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(body.error).toMatch(/nights/i);
+  });
+
+  it("rejects more guests than the room fits", async () => {
+    const response = await POST(bookingRequest(validPayload({ guests: 3 })));
+    const body = await response.json();
+
+    expect(response.status).toBe(400);
+    expect(body.error).toMatch(/up to 2 guests/i);
+  });
+
+  it("rejects an invalid email address", async () => {
+    const response = await POST(bookingRequest(validPayload({ email: "not-an-email" })));
+
+    expect(response.status).toBe(400);
+  });
+
+  it("rejects overly long special requests", async () => {
+    const response = await POST(bookingRequest(validPayload({ requests: "x".repeat(1001) })));
+
+    expect(response.status).toBe(400);
+  });
+
+  it("turns away requests that fill the hidden bot field", async () => {
+    const response = await POST(bookingRequest(validPayload({ hp_extra_info: "https://spam.example" })));
+
+    expect(response.status).toBe(400);
+
+    const db = getDb();
+    const snapshot = await db.collection(COLLECTIONS.bookings).where("room_slug", "==", ROOM_SLUG).get();
+    expect(snapshot.size).toBe(0);
+  });
+
+  it("limits how many bookings one address can make in an hour", async () => {
+    const fromSameAddress = (overrides: Record<string, unknown>) =>
+      new Request("http://localhost/api/booking", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          // The first entry is forged by the client; the last one is what Cloud Run saw.
+          "x-forwarded-for": `${Math.random()}, 203.0.113.7`,
+        },
+        body: JSON.stringify(validPayload(overrides)),
+      });
+
+    const statuses: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      const day = String(10 + i * 2).padStart(2, "0");
+      const next = String(11 + i * 2).padStart(2, "0");
+      const response = await POST(fromSameAddress({ checkin: `2027-02-${day}`, checkout: `2027-02-${next}` }));
+      statuses.push(response.status);
+    }
+
+    expect(statuses.slice(0, 5)).toEqual([200, 200, 200, 200, 200]);
+    expect(statuses[5]).toBe(429);
   });
 });

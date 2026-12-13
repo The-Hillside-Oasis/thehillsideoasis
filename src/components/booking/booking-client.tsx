@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LogoMark from "@/components/logo-mark";
+import { BOOKING_LIMITS, HONEYPOT_FIELD, parseRoomCapacity } from "@/lib/booking-validation";
 import type { SiteSettings } from "@/lib/site-settings";
 
 type Room = {
@@ -48,6 +49,7 @@ export default function BookingClient({ rooms, settings }: BookingClientProps) {
   const [alert, setAlert] = useState<AlertState>(null);
   const [unavailableDates, setUnavailableDates] = useState<Set<string>>(new Set());
   const [calendarOpen, setCalendarOpen] = useState<boolean>(false);
+  const guestLimit = parseRoomCapacity(selectedRoom?.capacity) ?? BOOKING_LIMITS.maxGuests;
   const selectedRoomSlugRef = useRef<string | null>(selectedRoom?.slug ?? null);
 
   useEffect(() => {
@@ -286,6 +288,7 @@ export default function BookingClient({ rooms, settings }: BookingClientProps) {
       phone: String(formData.get("phone") ?? ""),
       guests: Number(formData.get("guests") ?? 1),
       requests: String(formData.get("requests") ?? ""),
+      [HONEYPOT_FIELD]: String(formData.get(HONEYPOT_FIELD) ?? ""),
     };
 
     setSubmitting(true);
@@ -311,7 +314,11 @@ export default function BookingClient({ rooms, settings }: BookingClientProps) {
         if (response.status === 409) {
           userMessage = "Those dates are no longer available. Please choose different dates.";
         } else if (response.status === 400) {
-          userMessage = "Please review your booking details and try again.";
+          userMessage = data.error
+            ? `${data.error} Please review your booking details and try again.`
+            : "Please review your booking details and try again.";
+        } else if (response.status === 429) {
+          userMessage = `We've received several requests from you in a short time. Please call ${settings.contactPhoneDisplay} or try again later.`;
         }
 
         throw new Error(userMessage);
@@ -567,7 +574,13 @@ export default function BookingClient({ rooms, settings }: BookingClientProps) {
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="grid gap-2 text-sm font-semibold text-zinc-800">
                 Full Name
-                <input name="name" required className="rounded-xl border border-zinc-300 px-3 py-2" />
+                <input
+                  name="name"
+                  required
+                  maxLength={BOOKING_LIMITS.nameMax}
+                  autoComplete="name"
+                  className="rounded-xl border border-zinc-300 px-3 py-2"
+                />
               </label>
 
               <label className="grid gap-2 text-sm font-semibold text-zinc-800">
@@ -576,6 +589,8 @@ export default function BookingClient({ rooms, settings }: BookingClientProps) {
                   name="phone"
                   type="tel"
                   required
+                  maxLength={BOOKING_LIMITS.phoneMax}
+                  autoComplete="tel"
                   className="rounded-xl border border-zinc-300 px-3 py-2"
                 />
               </label>
@@ -586,6 +601,8 @@ export default function BookingClient({ rooms, settings }: BookingClientProps) {
                   name="email"
                   type="email"
                   required
+                  maxLength={BOOKING_LIMITS.emailMax}
+                  autoComplete="email"
                   className="rounded-xl border border-zinc-300 px-3 py-2"
                 />
               </label>
@@ -596,6 +613,7 @@ export default function BookingClient({ rooms, settings }: BookingClientProps) {
                   name="guests"
                   type="number"
                   min={1}
+                  max={guestLimit}
                   defaultValue={1}
                   required
                   className="rounded-xl border border-zinc-300 px-3 py-2"
@@ -612,11 +630,20 @@ export default function BookingClient({ rooms, settings }: BookingClientProps) {
                 <textarea
                   name="requests"
                   rows={3}
+                  maxLength={BOOKING_LIMITS.requestsMax}
                   placeholder="Dietary preferences, accessibility needs, or celebration notes"
                   className="rounded-xl border border-zinc-300 bg-white px-3 py-2"
                 />
               </label>
             </details>
+
+            {/* Hidden from people; bots that fill every field set it and are turned away. */}
+            <div aria-hidden="true" style={{ position: "absolute", left: "-10000px", width: 1, height: 1, overflow: "hidden" }}>
+              <label>
+                Leave this empty
+                <input name={HONEYPOT_FIELD} type="text" tabIndex={-1} autoComplete="off" defaultValue="" />
+              </label>
+            </div>
 
             <button
               type="submit"

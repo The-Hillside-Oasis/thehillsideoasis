@@ -52,8 +52,9 @@ async function notifyStatusChange(booking: BookingRow, status: "confirmed" | "ca
       },
       status,
     );
-  } catch {
-    // Swallow — the status update itself already committed successfully.
+  } catch (error) {
+    // The status update itself already committed, so log and move on.
+    console.error(`[admin bookings] status email for booking ${booking.id} failed`, error);
   }
 }
 
@@ -94,8 +95,9 @@ export async function PUT(request: Request) {
     body.status !== previous.status &&
     updatedBooking.email
   ) {
-    // Fire-and-forget: don't block the admin's status update on email delivery.
-    void notifyStatusChange(updatedBooking, body.status);
+    // Wait for the email before answering: Cloud Run slows a server down once
+    // its response is sent, so mail started afterwards can be lost.
+    await notifyStatusChange(updatedBooking, body.status);
   }
 
   return NextResponse.json({ ok: true, item: updatedBooking });
